@@ -119,12 +119,13 @@
       el('section', { class: 'lede' },
         el('div', null,
           el('h1', { text: DATA.board_size + ' pre-token protocols, ranked by expected launch value' }),
+          el('p', { text: 'Of the ' + DATA.accounting.total + ' protocols in the snapshot, ' + DATA.accounting.pre_token + ' record no token: ' + DATA.accounting.board + ' are ranked here and ' + DATA.accounting.pre_token_excluded + ' are set aside as wrapped, staked, bridged or exchange products; the other ' + (DATA.accounting.live_non_cex + DATA.accounting.cex) + ' already have a token on record (' + DATA.accounting.live_non_cex + ' live protocols plus ' + DATA.accounting.cex + ' exchanges) and are not ranked.' }),
           el('p', { text: 'The watchlist is the floor: every protocol with at least $' + Math.round(DATA.floor_usd / 1e6) + 'M of TVL and no token on record. The board adds every other rankable pre-token protocol below that floor. Implied value is this radar\u2019s claim, never a price.' })
         ),
         el('div', { class: 'facts' },
           el('div', { class: 'fact' }, el('span', { text: 'Watchlist covered' }), el('b', { text: DATA.watchlist_size + ' / ' + DATA.watchlist_size })),
           el('div', { class: 'fact' }, el('span', { text: 'Pre-token rows scored' }), el('b', { text: String(DATA.board_size) })),
-          el('div', { class: 'fact' }, el('span', { text: 'Live-token protocols set aside' }), el('b', { text: String(DATA.live_size) })),
+          el('div', { class: 'fact' }, el('span', { text: 'Live-token protocols set aside' }), el('b', { text: String(DATA.accounting.live_non_cex + DATA.accounting.cex) })),
           el('div', { class: 'fact' }, el('span', { text: 'Top implied value' }), el('b', { text: fmtUsd(DATA.rows[0].implied_value_usd) }))
         )
       ),
@@ -159,7 +160,7 @@
       el('div', { class: 'field' }, el('label', { for: 'q', text: 'Search' }), search),
       el('div', { class: 'field' }, el('label', { for: 'category', text: 'Category' }), select),
       el('div', { class: 'field' }, el('span', { class: 'sub', text: 'Token status' }), el('div', { class: 'tabs' }, pre, live)),
-      el('span', { class: 'count', text: state.tab === 'pre-token' ? rows().length + ' rows shown' : DATA.live.length + ' live-token protocols' })
+      el('span', { class: 'count', text: state.tab === 'pre-token' ? rows().length + ' rows shown' : 'top ' + DATA.live.length + ' of ' + DATA.accounting.live_non_cex + ' live-token protocols' })
     );
   }
 
@@ -198,7 +199,8 @@
         el('td', { class: 'num' }, el('div', null, String(r.rank)), el('div', { class: 'range', text: '#' + r.rank_lo + '\u2013#' + r.rank_hi })),
         el('td', null, el('div', { class: 'name' },
           el('b', { text: r.name }),
-          el('span', { class: 'sub', text: (r.category || 'Other') + ' on ' + (r.chains && r.chains.length ? r.chains.slice(0, 2).join(', ') : 'an unnamed chain') })
+          el('span', { class: 'sub', text: (r.category || 'Other') + ' on ' + (r.chains && r.chains.length ? r.chains.slice(0, 2).join(', ') : 'an unnamed chain') }),
+          r.integrity_note ? el('span', { class: 'sub', text: 'Integrity flag \u2014 see detail' }) : null
         )),
         el('td', { class: 'num', text: fmtUsd(r.tvl_usd) }),
         el('td', { class: 'num ' + growthClass, text: growth }),
@@ -216,7 +218,7 @@
     return el('div', { class: 'panel' },
       el('div', { class: 'table-wrap' },
         el('table', null,
-          el('caption', { class: 'sub', text: 'Pre-token protocols, strongest expected launch value first. Rank range is the 90% bootstrap interval. Select a row for its model and farm plan.' }),
+          el('caption', { class: 'sub', text: 'Pre-token protocols, strongest expected launch value first. Rank range is the 90% bootstrap interval, not a precise rank; token odds are model estimates. Select a row for its model and farm plan.' }),
           el('thead', null, el('tr', null,
             sortHeader('implied', 'Rank'),
             sortHeader('name', 'Protocol'),
@@ -224,7 +226,7 @@
             sortHeader('growth', '7d'),
             sortHeader('age', 'Age'),
             sortHeader('implied', 'Implied value'),
-            sortHeader('odds', 'Token odds'),
+            sortHeader('odds', 'Token odds (12m est.)'),
             sortHeader('net', 'Farm verdict'),
             el('th', { scope: 'col', text: 'Token' })
           )),
@@ -249,7 +251,7 @@
     return el('div', { class: 'panel' },
       el('div', { class: 'table-wrap' },
         el('table', null,
-          el('caption', { class: 'sub', text: 'Token live: these protocols already trade, so their market cap is a fact, not a model. They are set aside from the pre-token ranking.' }),
+          el('caption', { class: 'sub', text: 'Token live: these protocols already trade, so their market cap is a fact, not a model. They are set aside from the pre-token ranking. Showing the top ' + DATA.accounting.live_shown + ' of ' + DATA.accounting.live_non_cex + ' by market cap; ' + DATA.accounting.cex + ' exchange protocols are set aside entirely.' }),
           el('thead', null, el('tr', null, el('th', { scope: 'col', text: 'Status' }), el('th', { scope: 'col', text: 'Protocol' }), el('th', { scope: 'col', text: 'TVL' }), el('th', { scope: 'col', text: '7d' }), el('th', { scope: 'col', text: 'Market cap' }), el('th', { scope: 'col', text: 'Token' }))),
           tbody
         )
@@ -264,7 +266,7 @@
     }
     return el('section', { class: 'panel model' },
       el('h2', { text: 'How implied value is computed' }),
-      el('p', { class: 'sub', text: 'One function scores every row. No protocol name is special-cased, and no row is hand-picked.' }),
+      el('p', { class: 'sub', text: 'One function scores every row. No row is hand-picked; two rows carry an integrity flag (see their detail) because their record disagrees with live sources \u2014 the flag changes no number.' }),
       el('div', { class: 'formula' },
         'implied = round( curve(TVL) x odds )  \u00B7  curve: ln(mcap) = ' + fmtNum(v.curve_intercept, 2) + ' + ' + fmtNum(v.curve_slope, 2) + ' x ln(TVL), Huber-robust on ' + v.curve_n + ' tokened peers  \u00B7  odds: logistic on ln TVL, 7-day growth, age, chains and category, fitted on ' + v.odds_n + ' protocols (' + v.odds_pos + ' with a token on record)'
       ),
@@ -301,6 +303,7 @@
       ),
       el('button', { class: 'close', type: 'button', 'aria-label': 'Close details', text: 'Close', onclick: function () { dialog.close(); } })
     ));
+    if (row.integrity_note) dialog.appendChild(el('p', { class: 'integrity', text: row.integrity_note }));
     dialog.appendChild(el('section', { class: 'detail-section' },
       el('h3', { text: 'Implied value' }),
       el('div', { class: 'equation' },
@@ -308,7 +311,7 @@
         el('div', null, el('span', { text: 'Seven-day growth' }), el('b', { class: 'num', text: fmtPct(row.change_7d) })),
         el('div', null, el('span', { text: 'Age with no token' }), el('b', { class: 'num', text: fmtAge(row.age_days) })),
         el('div', null, el('span', { text: 'Curve value if launched' }), el('b', { class: 'num', text: fmtUsd(row.curve_value_usd) })),
-        el('div', null, el('span', { text: 'Token odds, 12 months' }), el('b', { class: 'num', text: row.token_odds_12m.toFixed(3) })),
+        el('div', null, el('span', { text: 'Token odds, 12 months (estimate)' }), el('b', { class: 'num', text: row.token_odds_12m.toFixed(3) })),
         el('div', null, el('span', { text: 'Implied value' }), el('b', { class: 'num', text: fmtUsd(row.implied_value_usd) })),
         el('div', null, el('span', { text: 'Net farm value' }), el('b', { class: row.farm_verdict === 'farm' ? 'num farm' : 'num skipv', text: fmtNet(row.net_usd_per_hour) + ' \u00B7 ' + row.farm_verdict }))
       ),

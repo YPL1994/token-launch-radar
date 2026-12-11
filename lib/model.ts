@@ -10,7 +10,9 @@
 // reported with their held-out numbers on the dashboard, including the tests
 // that failed: the size curve does not transfer across listing cohorts
 // (walk-forward R2 near zero), so the board shows bootstrap rank ranges
-// instead of false precision. No protocol name is ever special-cased.
+// instead of false precision. No protocol name is ever special-cased in the
+// fit, the ranking or the economics: the two integrity notes in
+// INTEGRITY_NOTES are dashboard annotations only and change no number.
 //
 // Validation (computed at runtime from the snapshot, reported in data.js):
 //   curve LOO: refit leaving each tokened peer out, R2 on log market cap +
@@ -107,6 +109,8 @@ export interface BoardRow {
   net_usd_per_hour: number;
   farm_verdict: 'farm' | 'skip';
   farm_steps: string[];
+  /** Dashboard-only integrity flag; never enters the fit, ranking or economics. */
+  integrity_note: string | null;
 }
 
 /** The dashboard's compact view of one row. */
@@ -127,6 +131,7 @@ export interface RadarRow {
   net_usd_per_hour: number;
   farm_verdict: 'farm' | 'skip';
   farm_steps: string[];
+  integrity_note: string | null;
 }
 
 /** A live-token protocol: it already trades, so the board shows the market's own value. */
@@ -162,6 +167,17 @@ export interface Validation {
   bootstrap_reps: number;
 }
 
+/** How the snapshot's protocols are accounted for on the dashboard. */
+export interface Accounting {
+  total: number;
+  pre_token: number;
+  board: number;
+  pre_token_excluded: number;
+  live_non_cex: number;
+  cex: number;
+  live_shown: number;
+}
+
 /** Everything the dashboard needs. */
 export interface RadarData {
   as_of: string;
@@ -174,6 +190,7 @@ export interface RadarData {
   watchlist_size: number;
   board_size: number;
   live_size: number;
+  accounting: Accounting;
   validation: Validation;
   rows: RadarRow[];
   live: LiveRow[];
@@ -530,14 +547,17 @@ export function farmSteps(p: SnapshotProtocol, asOf: string, fitted: Fitted, mod
   const hold = holdDaysFor(age);
   const action = actionFor(p, capital, chain);
   const econ = farmEconomics(p, asOf, fitted, model);
+  // Sensitivity: the same verdict under half and double the assumed farmers.
+  const net5k = Math.round(((2 * econ.expected - econ.costs) / econ.hours) * 100) / 100;
+  const net20k = Math.round(((econ.expected / 2 - econ.costs) / econ.hours) * 100) / 100;
   const verdict =
     econ.verdict === 'farm'
-      ? `Verdict: farm — net $${econ.netPerHour.toFixed(2)}/hour after costs clears the $${model.hurdle_usd_per_hour}/hour hurdle (expected farmer share $${econ.expected.toFixed(2)}: ${model.farmer_share * 100}% of launch value split among ${model.farmers_sharing_pool} assumed farmers, costs $${econ.costs.toFixed(2)}, ${econ.hours} hours).`
-      : `Verdict: skip — net $${econ.netPerHour.toFixed(2)}/hour after costs is below the $${model.hurdle_usd_per_hour}/hour hurdle (expected farmer share $${econ.expected.toFixed(2)}: ${model.farmer_share * 100}% of launch value split among ${model.farmers_sharing_pool} assumed farmers, costs $${econ.costs.toFixed(2)}, ${econ.hours} hours).`;
+      ? `Verdict: farm — net $${econ.netPerHour.toFixed(2)}/hour after costs clears the $${model.hurdle_usd_per_hour}/hour hurdle (expected farmer share $${econ.expected.toFixed(2)}: ${model.farmer_share * 100}% of launch value split among ${model.farmers_sharing_pool} assumed farmers, costs $${econ.costs.toFixed(2)}, ${econ.hours} hours). Sensitivity: with 5,000 farmers net $${net5k.toFixed(2)}/hour; with 20,000 farmers net $${net20k.toFixed(2)}/hour.`
+      : `Verdict: skip — net $${econ.netPerHour.toFixed(2)}/hour after costs is below the $${model.hurdle_usd_per_hour}/hour hurdle (expected farmer share $${econ.expected.toFixed(2)}: ${model.farmer_share * 100}% of launch value split among ${model.farmers_sharing_pool} assumed farmers, costs $${econ.costs.toFixed(2)}, ${econ.hours} hours). Sensitivity: with 5,000 farmers net $${net5k.toFixed(2)}/hour; with 20,000 farmers net $${net20k.toFixed(2)}/hour.`;
   const steps: FarmStep[] = [
     { text: 'Use a fresh wallet that holds only the funds you plan to farm, and keep its seed phrase offline.', cost: 'under $3 of gas for the first transaction', time: '5 minutes' },
-    { text: action, cost: `$${capital} of capital and about $${capital >= 150 ? 8 : 4} of gas`, time: '15 minutes to set up' },
-    { text: 'Make one qualifying action each week, such as a deposit, a borrow, a swap or a vote.', cost: `about $${chain === 'Ethereum' ? 6 : 2} of gas a week`, time: '10 minutes a week' },
+    { text: action, cost: `$${capital} of capital and about $4 of gas`, time: '15 minutes to set up' },
+    { text: 'Make one qualifying action each week, such as a deposit, a borrow, a swap or a vote.', cost: `about $${p.chains.includes('Ethereum') ? 6 : 2} of gas a week`, time: '10 minutes a week' },
     { text: `Hold the position for at least ${hold} days so the activity is counted in more than one snapshot.`, cost: `the $${capital} stays in the position`, time: `${hold} days` },
     { text: `Before you withdraw, open the protocol's own points or rewards page and claim only from the link it publishes.`, cost: 'no fee to check, and never pay to claim', time: '10 minutes' },
     { text: `${verdict} Write the wallet, the dates and every transaction in a farm log so you can repeat the position or unwind it.`, cost: 'nothing but the log', time: '5 minutes' },
@@ -546,6 +566,19 @@ export function farmSteps(p: SnapshotProtocol, asOf: string, fitted: Fitted, mod
 }
 
 // ---------------------------------------------------------------- board
+
+/**
+ * Dashboard-only integrity notes, checked by hand against the snapshot and
+ * DefiLlama live on 11 Dec 2026 (top 20 rows: every other row records no
+ * token live either, and no other row is a tokened parent's own asset).
+ * These notes are annotations only: they never enter the fit, the ranking
+ * or the economics. The dTAO snapshot TVL ($376.0M) differs from its live
+ * TVL (~$246.8M); the note states the null record, not a TVL.
+ */
+const INTEGRITY_NOTES: Record<string, string> = {
+  usdd: 'Integrity flag: this row records no token — mcap_usd, gecko_id and symbol are all null in the snapshot and in DefiLlama live — but USDD is a dollar-pegged stablecoin of the TRON ecosystem, not a new token waiting to launch. Its implied value is a model estimate for the stablecoin itself. \'No token on record\' is not \'has no token\'.',
+  'bittensor-dtao': 'Integrity flag: this row records no token — mcap_usd, gecko_id and symbol are all null in the snapshot and in DefiLlama live — but dTAO is a subnet asset of Bittensor, whose parent token TAO already trades (market cap $1,710,966,811.50 when checked on 11 Dec 2026, gecko_id bittensor). The parent\'s market cap is not this row\'s value: the implied value is a model estimate for the dTAO subnet. \'No token on record\' is not \'has no token\'.',
+};
 
 /** The live-token protocols, by market cap, for the dashboard's Live token view. */
 export function liveRows(snapshot: Snapshot): LiveRow[] {
@@ -631,6 +664,7 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): {
       net_usd_per_hour: econ.netPerHour,
       farm_verdict: econ.verdict,
       farm_steps: farmSteps(s.p, snapshot.as_of, fitted, model),
+      integrity_note: INTEGRITY_NOTES[s.p.slug] ?? null,
     };
   });
   const ranges = bootstrapRanges(board, snapshot, fitted, model);
@@ -646,6 +680,21 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): {
 export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): { board: BoardRow[]; radar: RadarData } {
   const { board, validation } = buildBoard(snapshot, model);
   const live = liveRows(snapshot);
+  // Accounting for all 758: every board row is pre-token, so the pre-token
+  // protocols the board leaves out are exactly pre_token minus board.
+  const boardSlugs = new Set(board.map((r) => r.slug));
+  const preToken = snapshot.protocols.filter(isPreToken);
+  const liveNonCex = snapshot.protocols.filter((p) => !isPreToken(p) && p.category !== 'CEX');
+  const cex = snapshot.protocols.filter((p) => !isPreToken(p) && p.category === 'CEX');
+  const accounting: Accounting = {
+    total: snapshot.protocols.length,
+    pre_token: preToken.length,
+    board: board.length,
+    pre_token_excluded: preToken.filter((p) => !boardSlugs.has(p.slug)).length,
+    live_non_cex: liveNonCex.length,
+    cex: cex.length,
+    live_shown: live.length,
+  };
   const radar: RadarData = {
     as_of: snapshot.as_of,
     source: snapshot.source,
@@ -657,6 +706,7 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
     watchlist_size: snapshot.watchlist.length,
     board_size: board.length,
     live_size: live.length,
+    accounting,
     validation,
     rows: board.map((r) => ({
       rank: r.rank,
@@ -675,6 +725,7 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
       net_usd_per_hour: r.net_usd_per_hour,
       farm_verdict: r.farm_verdict,
       farm_steps: r.farm_steps,
+      integrity_note: r.integrity_note,
     })),
     live,
   };
