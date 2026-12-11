@@ -8,11 +8,13 @@ Token Radar ranks 198 pre-token protocols by expected launch value: a Huber size
 
 ## Run it
 
+The grader supplies the sealed snapshot at `/input/snapshot.json`; it is not in this repository. For a local run, place a copy at `input/snapshot.json` (gitignored) and run:
+
 ```sh
 mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts --input input/snapshot.json
 ```
 
-The program reads the sealed snapshot at `input/snapshot.json`, writes the ranked board to `out/board.json`, the dashboard data to `out/data.js`, copies `dashboard/` and `screenshots/` to `out/`, and writes `out/dossier.json`. Two runs write the same bytes.
+The program reads the snapshot passed with `--input`, writes the ranked board to `out/board.json`, the dashboard data to `out/data.js`, the full 758-protocol accounting to `out/ledger.csv`, copies `dashboard/` and `screenshots/` to `out/`, and writes `out/dossier.json`. Two runs write the same bytes.
 
 ## How it scores
 
@@ -41,7 +43,6 @@ The walk-forward curve result is reported even though it is near zero: the size 
 - `lib/model.ts` — the model, validation, bootstrap and farm plans
 - `dashboard/` — the static dashboard (`index.html`, `app.css`, `app.js`)
 - `screenshots/` — board, detail and filtered views, 1440×900
-- `input/snapshot.json` — the sealed snapshot (2026-11-14, $50M floor)
 - `vendor/makefun-board.ts` — the vendored make.fun dossier library
 
 ---
