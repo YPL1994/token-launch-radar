@@ -8,10 +8,12 @@ Token Radar ranks 198 pre-token protocols by expected launch value: a Huber size
 
 ## Run it
 
-The grader supplies the sealed snapshot at `/input/snapshot.json`; it is not in this repository. For a local run, place a copy at `input/snapshot.json` (gitignored) and run:
+The grader supplies the sealed snapshot at `/input/snapshot.json`; it is not in this repository. The same snapshot ships in the make.fun kit as `token-radar-01-kit/input/snapshot.json`. For a local run from a fresh clone, copy the kit's snapshot into place (the `input/` directory is gitignored) and run:
 
 ```sh
-mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts --input input/snapshot.json
+mkdir -p input out
+cp ../token-radar-01-kit/input/snapshot.json input/snapshot.json
+MAKEFUN_OUTPUT_DIR=out node main.ts --input input/snapshot.json
 ```
 
 The program reads the snapshot passed with `--input`, writes the ranked board to `out/board.json`, the dashboard data to `out/data.js`, the full 758-protocol accounting to `out/ledger.csv`, copies `dashboard/` and `screenshots/` to `out/`, and writes `out/dossier.json`. Two runs write the same bytes.
