@@ -4,7 +4,7 @@
 [![rank](https://make.fun/badge/token-radar-01/YPL1994/token-launch-radar/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 [![reward](https://make.fun/badge/token-radar-01/YPL1994/token-launch-radar/reward.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 
-Token Radar ranks 198 pre-token protocols by expected launch value: a Huber size-curve from 128 tokened peers times 12-month token odds, each held out twice, bootstrap rank ranges per row, and net $/hour farm verdicts against a stated $20/hour hurdle. The dashboard is static with no network calls; the build is deterministic Node 22 standard library only.
+Token Radar ranks 198 pre-token protocols by expected launch value: a Huber size-curve from 128 tokened peers times 12-month token odds (estimate), each held out twice, bootstrap rank ranges per row, and net $/hour farm verdicts against a stated $20/hour hurdle. The dashboard is static with no network calls; the build is deterministic Node 22 standard library only.
 
 ## Run it
 
@@ -19,7 +19,7 @@ The program reads the sealed snapshot at `input/snapshot.json`, writes the ranke
 Implied value is curve times odds, rounded to the dollar:
 
 - **Size curve** — Huber-robust log-log fit of market cap on TVL over the 128 tokened peers with a positive market cap: `ln(mcap) = 6.47 + 0.55 · ln(TVL)`. It says what a token would be worth if the protocol launched one at its size.
-- **Token odds** — logistic fit of whether a protocol with a given record has a token at all, on log TVL, 7-day growth, age, chain count and category: read as 12-month launch odds.
+- **Token odds** — logistic fit of whether a protocol with a given record has a token at all, on log TVL, 7-day growth, age, chain count and category: read as 12-month launch odds (estimate).
 - **Rank ranges** — 200 seeded bootstrap resamples refit both terms; each row shows its 90% rank interval instead of false precision.
 - **Farm verdict** — a 5% farmer pool of launch value split among 10,000 assumed farmers, minus gas and time, against a $20/hour hurdle. 20 of 198 rows clear it.
 

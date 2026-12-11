@@ -17,7 +17,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { boardIssue, buildRadar, dataScript, parseSnapshot } from './lib/model.ts';
+import { boardIssue, buildLedger, buildRadar, dataScript, parseSnapshot } from './lib/model.ts';
 import { buildDossier } from './vendor/makefun-board.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -54,6 +54,7 @@ if (issue !== null) {
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, 'board.json'), `${JSON.stringify({ rows: board })}\n`);
 writeFileSync(join(out, 'data.js'), dataScript(radar));
+writeFileSync(join(out, 'ledger.csv'), buildLedger(snapshot, board));
 
 /** Copy one directory's regular files into `to`, skipping names that start with a dot. */
 function copyFiles(from: string, to: string): string[] {
@@ -94,5 +95,5 @@ process.stdout.write(
     `token radar: curve LOO R2(log)=${fmt(v.curve_loo_r2_log)} medianAPE=${fmt(v.curve_loo_median_ape_pct, 1)}% | WF R2(log)=${fmt(v.curve_wf_r2_log)} medianAPE=${fmt(v.curve_wf_median_ape_pct, 1)}% (${v.curve_wf_train}/${v.curve_wf_test})\n` +
     `token radar: odds LOO AUC=${fmt(v.odds_loo_auc)} Brier=${fmt(v.odds_loo_brier)} | WF AUC=${fmt(v.odds_wf_auc)} Brier=${fmt(v.odds_wf_brier)} (${v.odds_wf_train}/${v.odds_wf_test})\n` +
     `token radar: bootstrap ${v.bootstrap_reps} reps, rank ranges per row\n` +
-    `token radar: wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'dashboard')} (${dashFiles.length} files), ${join(out, 'screenshots')} (${shots.length} images) and ${join(out, 'dossier.json')}\n`,
+    `token radar: wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'ledger.csv')}, ${join(out, 'dashboard')} (${dashFiles.length} files), ${join(out, 'screenshots')} (${shots.length} images) and ${join(out, 'dossier.json')}\n`,
 );

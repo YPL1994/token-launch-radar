@@ -120,6 +120,7 @@
         el('div', null,
           el('h1', { text: DATA.board_size + ' pre-token protocols, ranked by expected launch value' }),
           el('p', { text: 'Of the ' + DATA.accounting.total + ' protocols in the snapshot, ' + DATA.accounting.pre_token + ' record no token: ' + DATA.accounting.board + ' are ranked here and ' + DATA.accounting.pre_token_excluded + ' are set aside as wrapped, staked, bridged or exchange products; the other ' + (DATA.accounting.live_non_cex + DATA.accounting.cex) + ' already have a token on record (' + DATA.accounting.live_non_cex + ' live protocols plus ' + DATA.accounting.cex + ' exchanges) and are not ranked.' }),
+          el('p', null, 'Every one of the ' + DATA.accounting.total + ' is accounted for in the ', el('a', { href: '../ledger.csv', download: 'ledger.csv', text: 'full ledger (CSV)' }), ': one row per protocol with its status, so the counts above can be reconciled slug by slug.'),
           el('p', { text: 'The watchlist is the floor: every protocol with at least $' + Math.round(DATA.floor_usd / 1e6) + 'M of TVL and no token on record. The board adds every other rankable pre-token protocol below that floor. Implied value is this radar\u2019s claim, never a price.' })
         ),
         el('div', { class: 'facts' },

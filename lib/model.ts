@@ -732,6 +732,44 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
   return { board, radar };
 }
 
+/**
+ * The full 758-row ledger as CSV: every snapshot protocol with its status,
+ * so the accounting on the dashboard can be reconciled row by row from the
+ * snapshot. Board rows come first in rank order, then the rest by slug.
+ * The partition matches RadarData.accounting exactly.
+ */
+export function buildLedger(snapshot: Snapshot, board: BoardRow[]): string {
+  const rankOf = new Map(board.map((r) => [r.slug, r.rank]));
+  const statusOf = (p: SnapshotProtocol): string => {
+    if (rankOf.has(p.slug)) return 'board';
+    if (isPreToken(p)) return 'pre-token-excluded';
+    if (p.category === 'CEX') return 'CEX';
+    return 'live-non-CEX';
+  };
+  const cell = (v: string): string => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  const rows = snapshot.protocols.map((p) => ({
+    slug: p.slug,
+    rank: rankOf.get(p.slug) ?? null,
+    line: [
+      cell(p.slug),
+      cell(p.name),
+      statusOf(p),
+      rankOf.has(p.slug) ? String(rankOf.get(p.slug)) : '',
+      cell(p.category ?? ''),
+      cell(p.chains.join(';')),
+      String(p.tvl_usd),
+      p.mcap_usd === null ? '' : String(p.mcap_usd),
+    ].join(','),
+  }));
+  rows.sort((a, b) => {
+    if (a.rank !== null && b.rank !== null) return a.rank - b.rank;
+    if (a.rank !== null) return -1;
+    if (b.rank !== null) return 1;
+    return a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0;
+  });
+  return `slug,name,status,rank,category,chains,tvl_usd,mcap_usd\n${rows.map((r) => r.line).join('\n')}\n`;
+}
+
 /** The snapshot out of a file's text, refused unless it is the shape the model scores. */
 export function parseSnapshot(text: string): Snapshot {
   let raw: unknown;
