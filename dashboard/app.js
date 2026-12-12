@@ -269,7 +269,7 @@
       el('h2', { text: 'How implied value is computed' }),
       el('p', { class: 'sub', text: 'One function scores every row. No row is hand-picked; two rows carry an integrity flag (see their detail) because their record disagrees with live sources \u2014 the flag changes no number.' }),
       el('div', { class: 'formula' },
-        'implied = round( curve(TVL) x odds )  \u00B7  curve: ln(mcap) = ' + fmtNum(v.curve_intercept, 2) + ' + ' + fmtNum(v.curve_slope, 2) + ' x ln(TVL), Huber-robust on ' + v.curve_n + ' tokened peers  \u00B7  odds: logistic on ln TVL, 7-day growth, age, chains and category, fitted on ' + v.odds_n + ' protocols (' + v.odds_pos + ' with a token on record)'
+        'implied = round( curve(TVL) x odds )  \u00B7  curve: ln(mcap) = ' + fmtNum(v.curve_intercept, 2) + ' + ' + fmtNum(v.curve_slope, 2) + ' x ln(TVL), Huber-robust on ' + v.curve_n + ' tokened peers  \u00B7  odds: ridge logistic on ln TVL, 7-day growth, age, chains, listing cohort and smoothed category/chain target encodings (recomputed inside every validation fold), fitted on ' + v.odds_n + ' protocols (' + v.odds_pos + ' with a token on record)'
       ),
       el('table', { class: 'vtable' },
         el('thead', null, el('tr', null, el('th', { scope: 'col', text: 'Held-out test' }), el('th', { scope: 'col', text: 'Result' }))),
@@ -282,7 +282,7 @@
           vrow('Bootstrap resamples behind each rank range', String(v.bootstrap_reps))
         )
       ),
-      el('p', { class: 'sub', text: 'Discarded, not hidden: adding growth, age and chain count to the size curve lowered its leave-one-out R\u00B2 (0.17 to 0.15), so the curve stays one-variable; labelling odds by live market cap instead of token-on-record lowered its AUC (0.73 to 0.63), so the label stays token-on-record. The walk-forward curve result is reported even though it is near zero: a model that cannot say so is not a model.' })
+      el('p', { class: 'sub', text: 'Discarded, not hidden: adding growth, age and chain count to the size curve lowered its leave-one-out R\u00B2 (0.17 to 0.15), so the curve stays one-variable; labelling odds by live market cap instead of token-on-record lowered its AUC (0.73 to 0.63), so the label stays token-on-record; the plainer odds model before this one (eight category indicators, no encodings) held out at AUC 0.729 / Brier 0.209, and full category+chain dummy sets reached 0.79 in leave-one-out but transferred worse walk-forward, so the encodings stay. The walk-forward curve result is reported even though it is near zero: a model that cannot say so is not a model.' })
     );
   }
 

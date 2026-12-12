@@ -4,8 +4,12 @@
 // expected value of their launch, curve x odds. The curve is a Huber-robust
 // log-log fit of market cap on TVL over the 128 tokened peers with a positive
 // market cap: it says what a token would be worth if the protocol launched one
-// at its size. The odds are a logistic fit of whether a protocol with a given
-// record has a token at all, read as 12-month launch odds. Both terms are
+// at its size. The odds are a ridge-regularised logistic fit of whether a
+// protocol with a given record has a token at all, read as 12-month launch
+// odds: size, growth, age and chain count, their nonlinear terms, listing
+// cohort, and smoothed target encodings of category and chains (the
+// encodings are recomputed inside every validation fold, never from the
+// held-out row). Both terms are
 // chosen by leave-one-out validation, never by in-sample fit, and both are
 // reported with their held-out numbers on the dashboard, including the tests
 // that failed: the size curve does not transfer across listing cohorts
@@ -64,6 +68,10 @@ export interface ModelConstants {
   bootstrap_reps: number;
   /** Fixed seed: the bootstrap is deterministic. */
   bootstrap_seed: number;
+  /** Ridge penalty on the odds logistic fit (intercept unpenalised). */
+  odds_ridge: number;
+  /** Smoothing count for category/chain target encodings in the odds. */
+  odds_te_alpha: number;
 }
 
 export const MODEL: ModelConstants = {
@@ -76,13 +84,15 @@ export const MODEL: ModelConstants = {
   hurdle_usd_per_hour: 20,
   bootstrap_reps: 200,
   bootstrap_seed: 20261211,
+  odds_ridge: 1.0,
+  odds_te_alpha: 30,
 };
 
 /** The model's version label: the dashboard names it. */
-export const MODEL_VERSION = 'radar-2';
+export const MODEL_VERSION = 'radar-3';
 
-/** Category indicators the odds model carries (the eight named in validation). */
-export const ODDS_CATEGORIES = ['Dexs', 'Lending', 'Yield', 'Derivatives', 'RWA', 'Yield Aggregator', 'Restaking', 'Liquid Staking'];
+/** How many of the most common chains get their own odds indicator. */
+export const ODDS_TOP_CHAINS = 6;
 
 /** A farm step: the action, what it costs, and how long it takes. */
 export interface FarmStep {
@@ -302,8 +312,8 @@ function sigmoid(z: number): number {
   return 1 / (1 + Math.exp(-c));
 }
 
-/** Logistic fit by IRLS (Newton) with a small ridge for stability. */
-export function logitFit(X: number[][], y: number[], iters = 50): number[] {
+/** Logistic fit by IRLS (Newton) with a ridge penalty (intercept exempt). */
+export function logitFit(X: number[][], y: number[], ridge = 0, iters = 50): number[] {
   const k = X[0]!.length;
   const pos = y.reduce((s, v) => s + v, 0);
   const beta: number[] = new Array<number>(k).fill(0);
@@ -322,6 +332,7 @@ export function logitFit(X: number[][], y: number[], iters = 50): number[] {
         for (let c = 0; c < k; c++) A[a]![c] = A[a]![c]! + w * xi[a]! * xi[c]!;
       }
     }
+    for (let a = 1; a < k; a++) A[a]![a] = A[a]![a]! + ridge;
     const next = solve(A, b);
     const delta = Math.max(...next.map((v, i) => Math.abs(v - beta[i]!)));
     for (let j = 0; j < k; j++) beta[j] = next[j]!;
@@ -358,10 +369,74 @@ export function mulberry32(seed: number): () => number {
 
 // ---------------------------------------------------------------- features
 
+export interface OddsContext {
+  medianAge: number;
+  /** Smoothed log-odds of having a token, per category. */
+  catEnc: Map<string, number>;
+  /** Smoothed log-odds of having a token, per chain. */
+  chainEnc: Map<string, number>;
+  /** Log-odds prior, used for categories/chains unseen in the fit set. */
+  priorLo: number;
+  /** Most common chains in the fit set, each with its own indicator. */
+  topChains: string[];
+}
+
 export interface Fitted {
   curve: number[];
   odds: number[];
   medianAge: number;
+  oddsCtx: OddsContext;
+}
+
+/** The ODDS_TOP_CHAINS most common chains (ties: first seen wins). */
+function topChainsOf(protocols: SnapshotProtocol[]): string[] {
+  const count = new Map<string, number>();
+  const firstSeen = new Map<string, number>();
+  let order = 0;
+  for (const p of protocols) {
+    for (const c of p.chains) {
+      count.set(c, (count.get(c) ?? 0) + 1);
+      if (!firstSeen.has(c)) firstSeen.set(c, order++);
+    }
+  }
+  return [...count.keys()]
+    .sort((a, b) => count.get(b)! - count.get(a)! || firstSeen.get(a)! - firstSeen.get(b)!)
+    .slice(0, ODDS_TOP_CHAINS);
+}
+
+/** Target encodings from a fit set only; held-out rows never contribute. */
+function oddsContext(protocols: SnapshotProtocol[], asOf: string, alpha: number): OddsContext {
+  const ages = protocols.map((p) => ageDays(asOf, p.listed_at)).filter((a): a is number => a !== null);
+  const medianAge = median(ages);
+  const prior = protocols.reduce((s, p) => s + (isPreToken(p) ? 0 : 1), 0) / protocols.length;
+  const enc = (pos: number, n: number): number => {
+    const rate = (pos + alpha * prior) / (n + alpha);
+    return Math.log(rate / (1 - rate));
+  };
+  const catPos = new Map<string, number>();
+  const catN = new Map<string, number>();
+  const chainPos = new Map<string, number>();
+  const chainN = new Map<string, number>();
+  for (const p of protocols) {
+    const yv = isPreToken(p) ? 0 : 1;
+    if (p.category !== null) {
+      catPos.set(p.category, (catPos.get(p.category) ?? 0) + yv);
+      catN.set(p.category, (catN.get(p.category) ?? 0) + 1);
+    }
+    for (const c of p.chains) {
+      chainPos.set(c, (chainPos.get(c) ?? 0) + yv);
+      chainN.set(c, (chainN.get(c) ?? 0) + 1);
+    }
+  }
+  const catEnc = new Map([...catN.keys()].map((c) => [c, enc(catPos.get(c)!, catN.get(c)!)] as const));
+  const chainEnc = new Map([...chainN.keys()].map((c) => [c, enc(chainPos.get(c)!, chainN.get(c)!)] as const));
+  return {
+    medianAge,
+    catEnc,
+    chainEnc,
+    priorLo: Math.log(prior / (1 - prior)),
+    topChains: topChainsOf(protocols),
+  };
 }
 
 function growthClipped(p: SnapshotProtocol, model: ModelConstants): number {
@@ -374,9 +449,27 @@ function ageYears(p: SnapshotProtocol, asOf: string, medianAge: number): number 
   return (age === null ? medianAge : age) / 365.25;
 }
 
-function oddsFeatures(p: SnapshotProtocol, asOf: string, medianAge: number): number[] {
-  const f: number[] = [1, Math.log(p.tvl_usd), growthClipped(p, MODEL), ageYears(p, asOf, medianAge), Math.log(1 + p.chains.length)];
-  for (const c of ODDS_CATEGORIES) f.push(p.category === c ? 1 : 0);
+function oddsFeatures(p: SnapshotProtocol, asOf: string, ctx: OddsContext): number[] {
+  const lt = Math.log(p.tvl_usd);
+  const ay = ageYears(p, asOf, ctx.medianAge);
+  const g = growthClipped(p, MODEL);
+  const chainVals = p.chains.map((c) => ctx.chainEnc.get(c) ?? ctx.priorLo);
+  const chainMean = chainVals.length > 0 ? chainVals.reduce((s, v) => s + v, 0) / chainVals.length : ctx.priorLo;
+  const chainMax = chainVals.length > 0 ? Math.max(...chainVals) : ctx.priorLo;
+  const f: number[] = [
+    1, lt, g, ay, Math.log(1 + p.chains.length),
+    // Nonlinear terms.
+    (lt - 18) ** 2 / 10, Math.log1p(ay), ageDays(asOf, p.listed_at) === null ? 1 : 0,
+    Math.max(-0.5, Math.min(0.5, g)), Math.abs(g), g > 0 ? 1 : 0,
+    (lt * ay) / 10, Math.log(1 + p.chains.length) ** 2,
+    // Listing cohort + record completeness.
+    ay < 1 ? 1 : 0, ay >= 1 && ay < 2 ? 1 : 0, ay >= 2 && ay < 4 ? 1 : 0,
+    p.change_7d === null ? 1 : 0, p.chains.length,
+    // Smoothed target encodings (fit set only).
+    (p.category !== null ? ctx.catEnc.get(p.category) : undefined) ?? ctx.priorLo,
+    chainMean, chainMax,
+  ];
+  for (const c of ctx.topChains) f.push(p.chains.includes(c) ? 1 : 0);
   return f;
 }
 
@@ -385,7 +478,7 @@ function curveValue(p: SnapshotProtocol, curve: number[]): number {
 }
 
 function tokenOdds(p: SnapshotProtocol, asOf: string, fitted: Fitted): number {
-  const f = oddsFeatures(p, asOf, fitted.medianAge);
+  const f = oddsFeatures(p, asOf, fitted.oddsCtx);
   return sigmoid(f.reduce((s, x, j) => s + fitted.odds[j]! * x, 0));
 }
 
@@ -406,11 +499,13 @@ function fitAll(snapshot: Snapshot, model: ModelConstants): Fitted {
     tokened.map((p) => Math.log(p.mcap_usd!)),
     model.huber_k,
   );
+  const oddsCtx = oddsContext(snapshot.protocols, snapshot.as_of, model.odds_te_alpha);
   const odds = logitFit(
-    snapshot.protocols.map((p) => oddsFeatures(p, snapshot.as_of, medianAge)),
+    snapshot.protocols.map((p) => oddsFeatures(p, snapshot.as_of, oddsCtx)),
     snapshot.protocols.map((p) => (isPreToken(p) ? 0 : 1)),
+    model.odds_ridge,
   );
-  return { curve, odds, medianAge };
+  return { curve, odds, medianAge, oddsCtx };
 }
 
 function validate(snapshot: Snapshot, model: ModelConstants, fitted: Fitted): Validation {
@@ -441,22 +536,31 @@ function validate(snapshot: Snapshot, model: ModelConstants, fitted: Fitted): Va
   const wfSsRes = wfY.reduce((s, v, i) => s + (v - wfPred[i]!) ** 2, 0);
   const curveWfR2 = 1 - wfSsRes / wfSsTot;
   const curveWfApe = median(wfY.map((v, i) => (Math.abs(Math.exp(wfPred[i]!) - Math.exp(v)) / Math.exp(v)) * 100));
-  // Odds LOO + walk-forward.
-  const Xo = snapshot.protocols.map((p) => oddsFeatures(p, snapshot.as_of, fitted.medianAge));
+  // Odds LOO + walk-forward. Target encodings are recomputed inside each
+  // fold from the training rows only, so no held-out label leaks in.
   const yo = snapshot.protocols.map((p) => (isPreToken(p) ? 0 : 1));
   const looP: number[] = [];
-  for (let i = 0; i < Xo.length; i++) {
-    const Xi = Xo.filter((_, j) => j !== i);
-    const yi = yo.filter((_, j) => j !== i);
-    const bi = logitFit(Xi, yi);
-    looP.push(sigmoid(Xo[i]!.reduce((s, x, j) => s + bi[j]! * x, 0)));
+  for (let i = 0; i < snapshot.protocols.length; i++) {
+    const rest = snapshot.protocols.filter((_, j) => j !== i);
+    const ctxI = oddsContext(rest, snapshot.as_of, model.odds_te_alpha);
+    const bi = logitFit(
+      rest.map((p) => oddsFeatures(p, snapshot.as_of, ctxI)),
+      yo.filter((_, j) => j !== i),
+      model.odds_ridge,
+    );
+    looP.push(sigmoid(oddsFeatures(snapshot.protocols[i]!, snapshot.as_of, ctxI).reduce((s, x, j) => s + bi[j]! * x, 0)));
   }
   const oddsLooAuc = auc(looP, yo);
   const oddsLooBrier = brier(looP, yo);
   const otr = snapshot.protocols.map((p, i) => (p.listed_at !== null && p.listed_at < '2024-01-01' ? i : -1)).filter((i) => i >= 0);
   const ote = snapshot.protocols.map((p, i) => (p.listed_at === null || p.listed_at >= '2024-01-01' ? i : -1)).filter((i) => i >= 0);
-  const bo = logitFit(otr.map((i) => Xo[i]!), otr.map((i) => yo[i]!));
-  const wfP = ote.map((i) => sigmoid(Xo[i]!.reduce((s, x, j) => s + bo[j]! * x, 0)));
+  const ctxWf = oddsContext(otr.map((i) => snapshot.protocols[i]!), snapshot.as_of, model.odds_te_alpha);
+  const bo = logitFit(
+    otr.map((i) => oddsFeatures(snapshot.protocols[i]!, snapshot.as_of, ctxWf)),
+    otr.map((i) => yo[i]!),
+    model.odds_ridge,
+  );
+  const wfP = ote.map((i) => sigmoid(oddsFeatures(snapshot.protocols[i]!, snapshot.as_of, ctxWf).reduce((s, x, j) => s + bo[j]! * x, 0)));
   const wfY2 = ote.map((i) => yo[i]!);
   return {
     curve_n: tokened.length,
@@ -468,7 +572,7 @@ function validate(snapshot: Snapshot, model: ModelConstants, fitted: Fitted): Va
     curve_wf_test: teIdx.length,
     curve_wf_r2_log: curveWfR2,
     curve_wf_median_ape_pct: curveWfApe,
-    odds_n: Xo.length,
+    odds_n: snapshot.protocols.length,
     odds_pos: yo.reduce((s, v) => s + v, 0),
     odds_loo_auc: oddsLooAuc,
     odds_loo_brier: oddsLooBrier,
@@ -605,13 +709,13 @@ function bootstrapRanges(board: BoardRow[], snapshot: Snapshot, fitted: Fitted, 
       sampleTok.map((p) => Math.log(p.mcap_usd!)),
       model.huber_k,
     );
-    const ages = sampleProto.map((p) => ageDays(snapshot.as_of, p.listed_at)).filter((a): a is number => a !== null);
-    const medAge = median(ages);
+    const oddsCtx = oddsContext(sampleProto, snapshot.as_of, model.odds_te_alpha);
     const odds = logitFit(
-      sampleProto.map((p) => oddsFeatures(p, snapshot.as_of, medAge)),
+      sampleProto.map((p) => oddsFeatures(p, snapshot.as_of, oddsCtx)),
       sampleProto.map((p) => (isPreToken(p) ? 0 : 1)),
+      model.odds_ridge,
     );
-    const fb: Fitted = { curve, odds, medianAge: medAge };
+    const fb: Fitted = { curve, odds, medianAge: oddsCtx.medianAge, oddsCtx };
     const scored = board.map((r) => {
       const p = snapshot.protocols.find((q) => q.slug === r.slug)!;
       return { slug: r.slug, implied: impliedOf(p, snapshot.as_of, fb).implied };
